@@ -38,6 +38,10 @@ class Machine:
     running: str | None = None
     unreachable: bool = False
 
+    @property
+    def kind(self) -> str:
+        return f"{'CPU' if self.accelerator == 'NONE' else self.accelerator}/{'HIGH_RAM' if self.shape else 'STANDARD'}"
+
 
 MACHINES = [
     Machine("pretrain-7b", "gpu-h100-s-usc1a1-demo01", "H100", 0, "NVIDIA H100 80GB HBM3", 80, 234, 0.58, 15.04, timedelta(hours=9, minutes=40), None, "train", "run(pretrain.py)"),
@@ -119,7 +123,6 @@ class DemoColab:
                 "endpoint": m.endpoint,
                 "accelerator": m.accelerator,
                 "machineShape": m.shape,
-                "variant": 2 if m.load == "tpu" else (0 if m.accelerator == "NONE" else 1),
                 "runtimeProxyInfo": {"token": "demo", "url": f"https://8080-{m.endpoint}-a.us-central1.prod.r.colab.dev"},
             }
             for m in self.machines.values()
@@ -179,7 +182,7 @@ def demo_history(now: datetime) -> dict[str, list[Event | Created | Terminated]]
             continue
         start = now - m.started_ago
         log = [
-            Created(start, m.endpoint, f"{'CPU' if m.accelerator == 'NONE' else m.accelerator}/{'HIGH_RAM' if m.shape else 'STANDARD'}"),
+            Created(start, m.endpoint, m.kind),
             Event(start + timedelta(minutes=2), "upload data.tar.zst"),
             Event(start + timedelta(minutes=3), "exec cell 0"),
         ]
@@ -201,7 +204,7 @@ def demo_history(now: datetime) -> dict[str, list[Event | Created | Terminated]]
 def seed_cache(cache: Path, now: datetime) -> None:
     """A day of balance and rate history, and the per-hardware rates cotop learns over time."""
     cache.mkdir(parents=True, exist_ok=True)
-    rates = {f"{'CPU' if m.accelerator == 'NONE' else m.accelerator}/{'HIGH_RAM' if m.shape else 'STANDARD'}": m.rate for m in MACHINES}
+    rates = {m.kind: m.rate for m in MACHINES}
     (cache / "rates.json").write_text(json.dumps(rates))
     steps = [(24, 0.0), (21, 4.82), (17, 16.59), (12, 31.0), (8, 45.6), (4, 62.3), (1.5, 74.1), (0.3, round(sum(m.rate for m in MACHINES), 2))]
     balance, lines = BALANCE + 520.0, []

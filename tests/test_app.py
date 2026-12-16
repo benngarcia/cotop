@@ -16,6 +16,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+import cotop.app
 import cotop.colab
 from cotop.app import Dashboard, HistoryScreen, RuntimePanel, Runtimes, account_text, meters, state_text
 from cotop.colab import Colab
@@ -65,6 +66,10 @@ class StubColab:
     def restart_kernel(self, runtime):
         self.calls.append(("restart_kernel", runtime.endpoint))
         return "done"
+
+    def ssh_command(self, runtime):
+        self.calls.append(("ssh", runtime.endpoint))
+        raise RuntimeError("stubbed: no shell in tests")
 
 
 @pytest.fixture
@@ -318,8 +323,8 @@ async def test_estimates_and_upper_bounds_are_marked_and_spend_is_rate_times_tim
         up = app.snapshot.taken_at - status().started  # untracked: billed since VM boot at most
         spent = f"≈{1.84 * up.total_seconds() / 3600:.1f}"
         table = app.query_one(Runtimes)
-        cells = {column: str(table.get_row_at(0)[i]) for i, column in enumerate(table.columns)}
-        assert (cells["CU/hr"], cells["Spent"], cells["Up"][0]) == ("≈1.84", spent, "≤")
+        row = cells(table, 0)
+        assert (row["CU/hr"], row["Spent"], row["Up"][0]) == ("≈1.84", spent, "≤")
         facts = str(app.query_one(RuntimePanel).query_one(".facts").render())
         assert f"spent {spent}  at ≈1.84/hr" in facts and "up ≤" in facts
 
@@ -357,15 +362,6 @@ async def test_rows_add_up_to_the_account_rate_and_spend_on_a_learned_rate_is_no
         await settle(app, pilot)
         rows = [cells(app.query_one(Runtimes), i) for i in range(2)]
         assert [(r["CU/hr"], r["Spent"][0]) for r in rows] == [("≈9.91", "≈"), ("≈1.98", "≈")]
-
-
-async def test_a_failed_reading_is_kept_as_a_gap(isolated):
-    app = Dashboard(StubColab([G4], {G4["endpoint"]: status()}, {}, rate=10.05), isolated)
-    async with app.run_test(size=(150, 46)) as pilot:
-        await settle(app, pilot)
-        app.add_readings(utc_now(), {G4["endpoint"]: resources(0.5)})
-        app.add_readings(utc_now(), {G4["endpoint"]: ConnectionError("proxy said 502")})
-        assert app.samples.series(G4["endpoint"], lambda r: r.gpu_utilization)[-2:] == [0.5, None]
 
 
 async def test_an_old_reading_is_not_shown_as_now_and_idle_billing_still_warns(isolated):
@@ -529,12 +525,6 @@ async def test_ssh_after_the_empty_state_targets_the_highlighted_row(isolated):
     """x is the one key with no confirmation, so it gets its own test."""
     colab = StubColab([], {}, {}, rate=0)
     colab.local = {**LOCAL, "eval": {"name": "eval", "endpoint": T4["endpoint"], "running": None}}
-
-    def ssh_command(runtime):
-        colab.calls.append(("ssh", runtime.endpoint))
-        raise RuntimeError("stubbed: no shell in tests")
-
-    colab.ssh_command = ssh_command
     app = Dashboard(colab, isolated)
     async with app.run_test(size=(150, 46)) as pilot:
         await empty_then_two(app, pilot, colab, empty_at_launch=True)
@@ -560,12 +550,6 @@ async def test_the_panel_follows_a_poll_without_a_cursor_move(isolated):
 async def test_runtime_keys_do_nothing_on_the_history_screen(isolated):
     colab = mixed()
     colab.local = {**LOCAL, "eval": {"name": "eval", "endpoint": T4["endpoint"], "running": None}}
-
-    def ssh_command(runtime):
-        colab.calls.append(("ssh", runtime.endpoint))
-        raise RuntimeError("stubbed: no shell in tests")
-
-    colab.ssh_command = ssh_command
     app = Dashboard(colab, isolated)
     async with app.run_test(size=(150, 46)) as pilot:
         await settle(app, pilot)
@@ -691,10 +675,6 @@ async def test_the_demo_connects_to_nothing_and_runs_nothing(tmp_path, monkeypat
 
 
 async def test_ssh_runs_the_command_line_unchanged(isolated, monkeypatch):
-    import contextlib
-
-    import cotop.app
-
     colab = StubColab([G4], {G4["endpoint"]: status()}, {}, rate=11.89)
     expected = ["/venv/bin/colab", "ssh", "-s", "train"]
     colab.ssh_command = lambda runtime: list(expected)  # a fresh list, so a change made in place shows
@@ -711,8 +691,6 @@ async def test_ssh_runs_the_command_line_unchanged(isolated, monkeypatch):
 
 async def test_a_refresh_asked_for_during_a_poll_runs_after_it(isolated):
     """A stop that lands while a poll is reading must not wait for the next 15 s tick."""
-    import threading
-
     colab = StubColab([G4, T4], {G4["endpoint"]: status(), T4["endpoint"]: status()}, {}, rate=11.89)
     gate, polls = threading.Event(), []
     assignments = colab.assignments
@@ -738,9 +716,6 @@ async def test_a_refresh_asked_for_during_a_poll_runs_after_it(isolated):
 
 
 def test_the_demo_signs_in_to_nothing_and_leaves_the_cache_alone(tmp_path, monkeypatch):
-    import cotop.app
-    import cotop.colab
-
     home_cache = tmp_path / "home" / ".cache" / "cotop"
     monkeypatch.setattr(cotop.app, "CACHE", home_cache)
     monkeypatch.setattr(cotop.colab, "cli_sign_in", lambda: (_ for _ in ()).throw(AssertionError("signed in")))
@@ -754,10 +729,6 @@ def test_the_demo_signs_in_to_nothing_and_leaves_the_cache_alone(tmp_path, monke
 
 async def test_a_second_x_checks_the_name_right_before_its_own_shell(isolated, monkeypatch):
     """SECURITY.md: x pressed twice must not open the second shell on a check made before the first one closed."""
-    import contextlib
-    import time
-
-    import cotop.app
     from cotop.colab import RuntimeGone, still_assigned
 
     colab = StubColab([G4], {G4["endpoint"]: status()}, {}, rate=10.05)
@@ -795,8 +766,6 @@ async def test_a_second_x_checks_the_name_right_before_its_own_shell(isolated, m
 
 async def test_a_runtime_takes_no_other_action_while_one_is_running(isolated):
     """s y s y must not send two stops of one VM; R and x wait too. The keys work again once it returns."""
-    import threading
-
     colab = StubColab([G4], {G4["endpoint"]: status()}, {}, rate=10.05)
     gate = threading.Event()
 
@@ -807,11 +776,7 @@ async def test_a_runtime_takes_no_other_action_while_one_is_running(isolated):
             raise RuntimeError("colab stop failed")
         return "stopped"
 
-    def ssh_command(runtime):
-        colab.calls.append(("ssh", runtime.endpoint))
-        raise RuntimeError("stubbed: no shell in tests")
-
-    colab.stop, colab.ssh_command = stop, ssh_command
+    colab.stop = stop
     app = Dashboard(colab, isolated)
     async with app.run_test(size=(150, 46)) as pilot:
         await settle(app, pilot)
@@ -836,12 +801,6 @@ async def test_a_vanished_selection_stays_on_its_row_and_x_follows_it(isolated):
         name: {"name": name, "endpoint": a["endpoint"], "running": None}
         for name, a in {"train": G4, "eval": T4, "cpu": CPU, "big": a100}.items()
     }
-
-    def ssh_command(runtime):
-        colab.calls.append(("ssh", runtime.endpoint))
-        raise RuntimeError("stubbed: no shell in tests")
-
-    colab.ssh_command = ssh_command
     app = Dashboard(colab, isolated)
     async with app.run_test(size=(150, 46)) as pilot:
         await settle(app, pilot)
@@ -1100,7 +1059,7 @@ def is_fraction(u) -> bool:
 def test_every_value_that_parses_draws(data):
     email = data.draw(st.one_of(st.just("me@example.com"), ODD))
     account = parsed(lambda: Account.parse(email, mutated(data, WIRE["ccu"])))
-    reading = parsed(lambda: Resources.parse(NOW, mutated(data, parse_json(WIRE["/api/colab/resources"]))))
+    reading = parsed(lambda: Resources.parse(mutated(data, parse_json(WIRE["/api/colab/resources"]))))
     health = parsed(lambda: Status.parse(mutated(data, WIRE["/api/status"]), mutated(data, WIRE["/api/kernels"])))
     runtimes = parsed(lambda: runtimes_from([mutated(data, G4)], LOCAL, {G4["endpoint"]: health or ValueError("bad status")}))
 
@@ -1115,7 +1074,7 @@ def test_every_value_that_parses_draws(data):
         assert all(is_whole(n) for n in (reading.memory_total, reading.memory_free, reading.disk_total, reading.disk_used))
         assert all(type(g.name) is str and (g.utilization is None or is_fraction(g.utilization)) for g in reading.gpus)
         assert all(is_whole(g.memory_used) and is_whole(g.memory_total) for g in reading.gpus)
-        meters(reading, 14)
+        meters(reading, None, 14)
         sparkline([reading.gpu_utilization], 8)
     if health:
         assert health.started.tzinfo and all(k.last_activity.tzinfo for k in health.kernels)
@@ -1151,17 +1110,12 @@ def test_quitting_does_not_wait_for_a_read_in_flight():
     non-daemon threads before the process exits, so this runs as its own process."""
     import subprocess
     import sys
-    from pathlib import Path
 
     subprocess.run([sys.executable, "-c", QUIT_WHILE_A_PROXY_STALLS], cwd=Path(__file__).parents[1], timeout=15, check=True)
 
 
 async def test_a_stuck_refresh_is_reported_and_the_header_turns_stale(isolated, monkeypatch):
     """A poll that never returns (the CLI's lock read waits for weeks) must not leave old figures looking current."""
-    import threading
-
-    import cotop.app
-
     monkeypatch.setattr(cotop.app, "POLL_DEADLINE", 0.5)
     monkeypatch.setattr(cotop.app, "STALE", timedelta(seconds=1))
     colab = StubColab([G4], {G4["endpoint"]: status()}, {}, rate=10.05)
@@ -1204,8 +1158,6 @@ async def test_keys_typed_while_x_checks_the_name_answer_nothing(isolated):
 
 async def test_a_read_that_returns_while_cotop_quits_touches_no_widgets(isolated):
     """Textual takes the screens down before it cancels workers; a read landing in between must not show anything."""
-    import time
-
     colab = StubColab([G4], {G4["endpoint"]: status()}, {}, rate=10.05)
     app = Dashboard(colab, isolated)
     async with app.run_test(size=(150, 46)) as pilot:

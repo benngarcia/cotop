@@ -11,6 +11,8 @@ from textual.color import Color, Gradient
 from textual.reactive import reactive
 from textual.widget import Widget
 
+from cotop.model import fmt_duration, utc_now
+
 # Colab's own oranges carry the work being done; slate is the floor.
 SLATE = "#5A6B7E"
 ORANGE = "#E8710A"
@@ -120,8 +122,6 @@ class TimeAxis(Widget):
     """time_of(n): when the n-th newest reading was taken. Each assignment redraws the axis."""
 
     def render(self) -> Text:
-        from cotop.model import fmt_duration, utc_now
-
         width = self.size.width
         oldest = self.time_of(2 * width) if self.time_of else None
         if oldest is None:

@@ -100,10 +100,10 @@ class Usage(Vertical):
         top = max((r for r in series if r), default=0) or 1
         return [None if r is None else r / top for r in series]
 
-    def show(self, s: Snapshot, log: UsageLog) -> None:
+    def show(self, s: Snapshot) -> None:
         self.snapshot = s
         self.show_age()
-        self.query_one("#usage-text", Static).update(account_text(s, log.burn(s.taken_at)))
+        self.query_one("#usage-text", Static).update(account_text(s, self.usage_log.burn(s.taken_at)))
         self.query_one("#usage-graph", Graph).refresh()
         self.border_subtitle = "rate over 24h"
 
@@ -499,7 +499,6 @@ class Dashboard(App):
     def on_mount(self) -> None:
         self.register_theme(THEME)
         self.theme = "cotop"
-        self.query_one(Runtimes).border_title = "Runtimes"
         self.query_one(Runtimes).fit(self.size.width)
         self.action_refresh()
         self.set_interval(POLL_SECONDS, self.action_refresh)
@@ -601,7 +600,7 @@ class Dashboard(App):
             table.display = True
             table.focus()
             self.refresh_bindings()
-        usage.show(s, self.usage)
+        usage.show(s)
         # The table stays visible when empty: hiding a focused widget blurs it, and
         # nothing would give the selection's only home its focus back.
         table.show(s, self.rates, self.samples)
