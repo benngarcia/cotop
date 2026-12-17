@@ -19,7 +19,7 @@ import requests
 
 from cotop.colab_cli_calls import Command, Google, colab_argv, named_sessions
 from cotop.colab_cli_calls import sign_in as cli_sign_in
-from cotop.model import History, Resources, Runtime, Status, parse_json, runtime_proxy, utc_now
+from cotop.model import History, Resources, Runtime, Status, parse_json, runtime_proxy
 
 COLAB = "https://colab.research.google.com"
 USERINFO = "https://openidconnect.googleapis.com/v1/userinfo"

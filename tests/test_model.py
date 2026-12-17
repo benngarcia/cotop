@@ -153,7 +153,9 @@ def test_mixed_hardware_does_not_give_every_row_the_account_total(tmp_path):
 
 def test_rate_book_learns_nothing_from_a_mixed_set(tmp_path):
     book = RateBook(tmp_path / "r.json")
-    book.observe(snapshot(running([G4, T4], LOCAL), 11.89))
+    mixed = snapshot(running([G4, T4], LOCAL), 11.89)
+    book.observe(mixed)
+    book.observe(mixed)
     assert book.rates == {}
 
 
@@ -381,8 +383,7 @@ def test_past_session_is_live_only_while_its_endpoint_is_assigned(tmp_path):
     assert c.lasted(NOW, {"live-ep"}) == (timedelta(minutes=30), False)  # pruned: an upper bound
 
 
-def test_idle_counts_only_since_assignment(tmp_path):
-    a = Account.parse("me@example.com", ccu(10.05, 1))
+def test_idle_counts_only_since_assignment():
     idle_since_boot = {G4["endpoint"]: status("idle", "2026-11-17T21:00:00Z")}
     just_assigned = {G4["endpoint"]: NOW - timedelta(minutes=2)}
     [r] = runtimes_from([G4], LOCAL, idle_since_boot, just_assigned)

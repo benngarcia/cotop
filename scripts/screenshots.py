@@ -1,13 +1,9 @@
-"""Render the README screenshots from the demo account; no Colab account is touched. The GIF comes from
-scripts/demo.tape: `vhs scripts/demo.tape`.
+"""Render SVG screenshots from the demo account for visual inspection; no Colab account is touched.
+The README GIF comes from scripts/demo.tape: `vhs scripts/demo.tape`.
 
     uv run python scripts/screenshots.py OUT_DIR
 
-writes OUT_DIR/dashboard.svg (138x40), small.svg (80x24), large.svg (180x52) and
-stop.svg. To get the PNGs in docs/images:
-
-    chrome --headless --force-device-scale-factor=2 --window-size=1380,880 \\
-        --screenshot=docs/images/dashboard.png OUT_DIR/dashboard.svg
+writes OUT_DIR/dashboard.svg (138x40), small.svg (80x24), large.svg (180x52) and stop.svg.
 """
 
 import asyncio

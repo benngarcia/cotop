@@ -55,10 +55,8 @@ def test_a_name_counts_only_while_it_still_means_the_same_vm():
 
 def test_no_cli_sessions_before_the_cli_has_run(tmp_path, monkeypatch):
     """A first-time user signed in through cotop has no ~/.config/colab-cli yet."""
-    import cotop.colab
-
-    monkeypatch.setattr(cotop.colab, "SESSIONS", tmp_path / "colab-cli" / "sessions.json")
-    assert cotop.colab.Colab(None).sessions() == {}
+    monkeypatch.setattr(colab, "SESSIONS", tmp_path / "colab-cli" / "sessions.json")
+    assert colab.Colab(None).sessions() == {}
     assert not (tmp_path / "colab-cli").exists()  # cotop creates nothing in the CLI's directory
 
 
@@ -89,9 +87,6 @@ def test_an_untracked_stop_unassigns_that_runtimes_endpoint():
 
 def test_the_proxy_token_never_follows_a_redirect():
     """A runtime's proxy token goes only to the URL Colab returned for that runtime."""
-    import pytest
-    import requests
-
     from cotop.colab import _proxy_get
 
     seen = []
@@ -129,8 +124,6 @@ def test_the_proxy_token_never_follows_a_redirect():
 def test_the_cli_library_never_logs_below_warning_or_to_its_log_file(monkeypatch):
     """Its client logs request headers and bodies at DEBUG, even when the root logger takes DEBUG."""
     import logging
-
-    import cotop.colab  # noqa: F401
 
     monkeypatch.setattr(logging.getLogger(), "level", logging.DEBUG)
 
@@ -288,8 +281,6 @@ def test_a_colab_command_reports_what_it_said_on_stdout_and_reads_no_keys(tmp_pa
     """Its stderr warning is not the result, "not found" is not a success, and a prompt can't read cotop's terminal."""
     import os
     import sys
-
-    import pytest
 
     (tmp_path / "colab").write_text(FAKE_COLAB)
     monkeypatch.setattr(colab, "colab_argv", lambda mode, name: [sys.executable, str(tmp_path / "colab"), mode])
